@@ -1,0 +1,664 @@
+<!-- <script src="https://unpkg.com/lightweight-charts@5.0.0/dist/lightweight-charts.standalone.production.js"></script>
+
+
+<div id="chart" style="width:100%;height:400px"></div>
+<div id="metrics"></div>
+
+<script>
+const chart = LightweightCharts.createChart(document.getElementById('chart'), {
+    width: window.innerWidth, height: 400,
+    layout: { background: { color: '#0f0f0f' }, textColor: '#ccc' },
+});
+const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries);
+
+// Load historical data on start
+fetch('http://localhost:8000/history').then(r => r.json()).then(data => {
+    const sorted = data
+        .sort((a, b) => a.Date.localeCompare(b.Date))
+        .filter((d, i, arr) => i === 0 || d.Date !== arr[i - 1].Date);
+
+    candleSeries.setData(sorted.map(d => ({
+        time:  d.Date,
+        open:  d.Open,
+        high:  d.High,
+        low:   d.Low,
+        close: d.Close,
+    })));
+
+    // Seed lastTime from the last history bar so the WS guard
+    // immediately rejects anything already shown in history
+    if (sorted.length > 0) {
+        lastTime = sorted[sorted.length - 1].Date;   // ← seed from history
+    }
+
+    chart.timeScale().scrollToRealTime();
+});
+const ws = new WebSocket('ws://localhost:8000/ws');
+ws.onmessage = ({ data }) => {
+    const tick = JSON.parse(data);
+
+    if (lastTime !== null && tick.timestamp <= lastTime) {
+        console.warn(`Skipping out-of-order or duplicate tick: ${tick.timestamp}`);
+        return;
+    }
+    lastTime = tick.timestamp;
+    candleSeries.update({
+        time: tick.timestamp, open: tick.Open,
+        high: tick.High, low: tick.Low, close: tick.Close,
+    });
+
+    const timeScale = chart.timeScale();
+    if (timeScale.scrollPosition() >= 0) {
+        timeScale.scrollToRealTime();
+    }
+
+    const fmt = v => (v == null ? 'N/A' : v.toFixed(2));
+    document.getElementById('metrics').innerHTML =
+        `SMA20: ${tick.sma20}  |  RSI: ${tick.rsi}  |  VWAP: ${tick.vwap}`;
+};
+</script> -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Trading Dashboard</title>
+<script src="https://unpkg.com/lightweight-charts@5.0.0/dist/lightweight-charts.standalone.production.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;700;800&display=swap" rel="stylesheet"/>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #080b10;
+    --surface:   #0d1117;
+    --border:    #1c2333;
+    --muted:     #3d4f6e;
+    --text:      #c9d1d9;
+    --subtle:    #8b949e;
+    --accent:    #58a6ff;
+    --bull:      #3fb950;
+    --bear:      #f85149;
+    --bull-dim:  rgba(63,185,80,0.12);
+    --bear-dim:  rgba(248,81,73,0.12);
+    --bull-glow: 0 0 24px rgba(63,185,80,0.35);
+    --bear-glow: 0 0 24px rgba(248,81,73,0.35);
+    --gold:      #e3b341;
+  }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    font-size: 13px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(88,166,255,0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(88,166,255,0.025) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrapper {
+    position: relative;
+    z-index: 1;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 24px 20px 40px;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 28px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .header-left { display: flex; align-items: center; gap: 16px; }
+
+  .logo-mark {
+    width: 36px; height: 36px;
+    background: linear-gradient(135deg, var(--accent), #79c0ff);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Syne', sans-serif;
+    font-weight: 800; font-size: 16px; color: #080b10;
+  }
+
+  .header-title {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 20px;
+    letter-spacing: -0.5px;
+    color: #e6edf3;
+  }
+  .header-title span { color: var(--accent); }
+
+  .live-pill {
+    display: flex; align-items: center; gap: 7px;
+    background: rgba(63,185,80,0.1);
+    border: 1px solid rgba(63,185,80,0.3);
+    border-radius: 20px;
+    padding: 4px 12px;
+    font-size: 11px;
+    color: var(--bull);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .live-dot {
+    width: 7px; height: 7px;
+    background: var(--bull);
+    border-radius: 50%;
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%       { opacity: 0.4; transform: scale(0.7); }
+  }
+
+  /* ── Stat Bar ── */
+  .stat-bar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr) 1.4fr;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+
+  @media (max-width: 900px) {
+    .stat-bar { grid-template-columns: repeat(2, 1fr); }
+    .sentiment-card { grid-column: 1 / -1; }
+  }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.3s;
+  }
+  .stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--accent);
+    opacity: 0.5;
+  }
+  .stat-label {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--subtle);
+    margin-bottom: 6px;
+  }
+  .stat-value {
+    font-family: 'Syne', sans-serif;
+    font-size: 22px;
+    font-weight: 700;
+    color: #e6edf3;
+    letter-spacing: -0.5px;
+    line-height: 1;
+    transition: color 0.4s;
+  }
+  .stat-value.up   { color: var(--bull); }
+  .stat-value.down { color: var(--bear); }
+  .stat-sub {
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+
+  /* ── Sentiment Badge ── */
+  .sentiment-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    transition: border-color 0.5s, box-shadow 0.5s, background 0.5s;
+  }
+  .sentiment-card.bull {
+    border-color: rgba(63,185,80,0.5);
+    box-shadow: var(--bull-glow);
+    background: var(--bull-dim);
+  }
+  .sentiment-card.bear {
+    border-color: rgba(248,81,73,0.5);
+    box-shadow: var(--bear-glow);
+    background: var(--bear-dim);
+  }
+
+  .sentiment-icon {
+    font-size: 30px;
+    line-height: 1;
+    transition: transform 0.5s cubic-bezier(0.34,1.56,0.64,1);
+  }
+  .sentiment-card.bull .sentiment-icon { transform: rotate(-8deg) scale(1.1); }
+  .sentiment-card.bear .sentiment-icon { transform: rotate(8deg) scale(1.1); }
+
+  .sentiment-text { flex: 1; }
+  .sentiment-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--subtle);
+    margin-bottom: 3px;
+  }
+  .sentiment-value {
+    font-family: 'Syne', sans-serif;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    transition: color 0.4s;
+  }
+  .sentiment-card.bull .sentiment-value { color: var(--bull); }
+  .sentiment-card.bear .sentiment-value { color: var(--bear); }
+  .sentiment-reason {
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 3px;
+  }
+
+  /* ── Charts Grid ── */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  @media (max-width: 900px) {
+    .charts-grid { grid-template-columns: 1fr; }
+  }
+
+  .chart-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    transition: border-color 0.3s;
+  }
+  .chart-panel:hover { border-color: var(--muted); }
+  .chart-panel.wide { grid-column: 1 / -1; }
+
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .panel-title-group { display: flex; align-items: center; gap: 10px; }
+
+  .panel-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+  .panel-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: #e6edf3;
+  }
+
+  .panel-badge {
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .panel-value {
+    font-family: 'Syne', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    color: #e6edf3;
+  }
+
+  .chart-body { width: 100%; height: 220px; }
+  .chart-panel.wide .chart-body { height: 260px; }
+
+  .rsi-zones {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 18px 8px;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 0.06em;
+  }
+  .rsi-zones .ob { color: rgba(248,81,73,0.7); }
+  .rsi-zones .os { color: rgba(63,185,80,0.7); }
+</style>
+</head>
+<body>
+<div class="wrapper">
+
+  <header>
+    <div class="header-left">
+      <div class="logo-mark">◈</div>
+      <div class="header-title">MARKET<span>PULSE</span></div>
+    </div>
+    <div class="live-pill">
+      <div class="live-dot"></div>
+      Live Feed
+    </div>
+  </header>
+
+  <div class="stat-bar">
+    <div class="stat-card">
+      <div class="stat-label">Close Price</div>
+      <div class="stat-value" id="stat-close">—</div>
+      <div class="stat-sub">Last tick</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">SMA 20</div>
+      <div class="stat-value" id="stat-sma">—</div>
+      <div class="stat-sub">20-period avg</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">RSI 14</div>
+      <div class="stat-value" id="stat-rsi">—</div>
+      <div class="stat-sub">Momentum</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">VWAP</div>
+      <div class="stat-value" id="stat-vwap">—</div>
+      <div class="stat-sub">Vol-weighted avg</div>
+    </div>
+
+    <div class="sentiment-card" id="sentiment-card">
+      <div class="sentiment-icon" id="sentiment-icon">⚡</div>
+      <div class="sentiment-text">
+        <div class="sentiment-label">Market Signal</div>
+        <div class="sentiment-value" id="sentiment-value">Awaiting…</div>
+        <div class="sentiment-reason" id="sentiment-reason">&nbsp;</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="charts-grid">
+
+    <!-- Close Price wide -->
+    <div class="chart-panel wide">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <div class="panel-dot" style="background:#58a6ff"></div>
+          <div class="panel-title">CLOSING PRICE</div>
+          <span class="panel-badge" style="background:rgba(88,166,255,0.1);color:#58a6ff">AREA</span>
+        </div>
+        <div class="panel-value" id="pv-close">—</div>
+      </div>
+      <div class="chart-body" id="chart-close"></div>
+    </div>
+
+    <!-- SMA20 -->
+    <div class="chart-panel">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <div class="panel-dot" style="background:#e3b341"></div>
+          <div class="panel-title">SMA 20</div>
+          <span class="panel-badge" style="background:rgba(227,179,65,0.1);color:#e3b341">TREND</span>
+        </div>
+        <div class="panel-value" id="pv-sma">—</div>
+      </div>
+      <div class="chart-body" id="chart-sma"></div>
+    </div>
+
+    <!-- RSI -->
+    <div class="chart-panel">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <div class="panel-dot" style="background:#bc8cff"></div>
+          <div class="panel-title">RSI 14</div>
+          <span class="panel-badge" style="background:rgba(188,140,255,0.1);color:#bc8cff">MOMENTUM</span>
+        </div>
+        <div class="panel-value" id="pv-rsi">—</div>
+      </div>
+      <div class="chart-body" id="chart-rsi"></div>
+      <div class="rsi-zones">
+        <span class="ob">▲ OVERBOUGHT &gt;70</span>
+        <span>NEUTRAL 30–70</span>
+        <span class="os">OVERSOLD &lt;30 ▼</span>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ── Chart factory ─────────────────────────────────────────────────────────────
+function makeChart(containerId, extraOpts = {}) {
+  const el = document.getElementById(containerId);
+  const c = LightweightCharts.createChart(el, {
+    width:  el.offsetWidth,
+    height: el.offsetHeight,
+    layout: {
+      background: { color: 'transparent' },
+      textColor: '#8b949e',
+      fontFamily: "'Space Mono', monospace",
+    },
+    grid: {
+      vertLines: { color: 'rgba(28,35,51,0.8)' },
+      horzLines: { color: 'rgba(28,35,51,0.8)' },
+    },
+    crosshair: {
+      vertLine: { color: 'rgba(88,166,255,0.5)', labelBackgroundColor: '#1c2333' },
+      horzLine: { color: 'rgba(88,166,255,0.5)', labelBackgroundColor: '#1c2333' },
+    },
+    rightPriceScale: { borderColor: '#1c2333' },
+    timeScale: { borderColor: '#1c2333', timeVisible: true, secondsVisible: false },
+    ...extraOpts,
+  });
+  new ResizeObserver(() => {
+    c.applyOptions({ width: el.offsetWidth, height: el.offsetHeight });
+  }).observe(el);
+  return c;
+}
+
+// ── Closing Price (area) ──────────────────────────────────────────────────────
+const closeChart = makeChart('chart-close');
+const closeSeries = closeChart.addSeries(LightweightCharts.AreaSeries, {
+  lineColor:   '#58a6ff',
+  topColor:    'rgba(88,166,255,0.22)',
+  bottomColor: 'rgba(88,166,255,0.0)',
+  lineWidth: 2,
+  crosshairMarkerVisible: true,
+  crosshairMarkerRadius: 5,
+  crosshairMarkerBorderColor: '#58a6ff',
+  crosshairMarkerBackgroundColor: '#0d1117',
+  priceLineColor: 'rgba(88,166,255,0.45)',
+  priceLineWidth: 1,
+  priceLineStyle: LightweightCharts.LineStyle.Dashed,
+});
+
+// ── SMA20 (line) ──────────────────────────────────────────────────────────────
+const smaChart = makeChart('chart-sma');
+const smaSeries = smaChart.addSeries(LightweightCharts.LineSeries, {
+  color: '#e3b341',
+  lineWidth: 2,
+  crosshairMarkerVisible: true,
+  crosshairMarkerRadius: 5,
+  crosshairMarkerBorderColor: '#e3b341',
+  crosshairMarkerBackgroundColor: '#0d1117',
+  priceLineColor: 'rgba(227,179,65,0.45)',
+  priceLineWidth: 1,
+  priceLineStyle: LightweightCharts.LineStyle.Dashed,
+});
+
+// ── RSI (line with fixed 0-100 scale) ────────────────────────────────────────
+const rsiChart = makeChart('chart-rsi');
+const rsiSeries = rsiChart.addSeries(LightweightCharts.LineSeries, {
+  color: '#bc8cff',
+  lineWidth: 2,
+  crosshairMarkerVisible: true,
+  crosshairMarkerRadius: 5,
+  crosshairMarkerBorderColor: '#bc8cff',
+  crosshairMarkerBackgroundColor: '#0d1117',
+  priceLineVisible: false,
+  autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
+});
+
+// Dashed reference lines at 70 and 30
+const rsi70 = rsiChart.addSeries(LightweightCharts.LineSeries, {
+  color: 'rgba(248,81,73,0.4)',
+  lineWidth: 1,
+  lineStyle: LightweightCharts.LineStyle.Dashed,
+  lastValueVisible: false,
+  priceLineVisible: false,
+  crosshairMarkerVisible: false,
+  autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
+});
+const rsi30 = rsiChart.addSeries(LightweightCharts.LineSeries, {
+  color: 'rgba(63,185,80,0.4)',
+  lineWidth: 1,
+  lineStyle: LightweightCharts.LineStyle.Dashed,
+  lastValueVisible: false,
+  priceLineVisible: false,
+  crosshairMarkerVisible: false,
+  autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
+});
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+let lastTime = null;
+
+function fmt(v, dec = 2) {
+  return v == null || isNaN(v) ? '—' : Number(v).toFixed(dec);
+}
+
+function setStat(id, val, dec = 2, rsiColor = false) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = fmt(val, dec);
+  if (rsiColor) {
+    el.className = 'stat-value';
+    if (val > 70) el.classList.add('down'); // overbought → red warning
+    if (val < 30) el.classList.add('up');   // oversold → green opportunity
+  }
+}
+
+function setPV(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = fmt(val);
+}
+
+function updateSentiment(rsi, close, sma) {
+  const card   = document.getElementById('sentiment-card');
+  const icon   = document.getElementById('sentiment-icon');
+  const value  = document.getElementById('sentiment-value');
+  const reason = document.getElementById('sentiment-reason');
+
+  if (rsi == null) return;
+
+  // Simple composite signal
+  const rsiUp  = rsi > 50;
+  const priceUp = close != null && sma != null ? close > sma : null;
+  const bull = priceUp != null ? (rsiUp && priceUp) : rsiUp;
+
+  card.className = 'sentiment-card ' + (bull ? 'bull' : 'bear');
+  icon.textContent = bull ? '🐂' : '🐻';
+  value.textContent = bull ? 'BULLISH' : 'BEARISH';
+
+  const reasons = [];
+  if (rsiUp)  reasons.push('RSI>' + fmt(rsi, 0));
+  else        reasons.push('RSI<50');
+  if (priceUp === true)  reasons.push('Price>SMA');
+  if (priceUp === false) reasons.push('Price<SMA');
+  reason.textContent = reasons.join('  ·  ');
+}
+
+// Seed RSI bands with a long span so they always appear
+function seedBands(firstTime, lastTimeVal) {
+  rsi70.setData([{ time: firstTime, value: 70 }, { time: lastTimeVal, value: 70 }]);
+  rsi30.setData([{ time: firstTime, value: 30 }, { time: lastTimeVal, value: 30 }]);
+}
+
+// ── Historical load ───────────────────────────────────────────────────────────
+fetch('http://localhost:8000/history')
+  .then(r => r.json())
+  .then(data => {
+    const sorted = data
+      .sort((a, b) => a.Date.localeCompare(b.Date))
+      .filter((d, i, arr) => i === 0 || d.Date !== arr[i - 1].Date);
+
+    if (!sorted.length) return;
+
+    closeSeries.setData(sorted.map(d => ({ time: d.Date, value: d.Close })));
+
+    const smaPoints = sorted.filter(d => d.sma20 != null).map(d => ({ time: d.Date, value: d.sma20 }));
+    if (smaPoints.length) smaSeries.setData(smaPoints);
+
+    const rsiPoints = sorted.filter(d => d.rsi != null).map(d => ({ time: d.Date, value: d.rsi }));
+    if (rsiPoints.length) {
+      rsiSeries.setData(rsiPoints);
+      seedBands(rsiPoints[0].time, rsiPoints[rsiPoints.length - 1].time);
+    } else {
+      seedBands(sorted[0].Date, sorted[sorted.length - 1].Date);
+    }
+
+    lastTime = sorted[sorted.length - 1].Date;
+
+    const last = sorted[sorted.length - 1];
+    setStat('stat-close', last.Close);
+    setStat('stat-sma',   last.sma20);
+    setStat('stat-rsi',   last.rsi, 2, true);
+    setStat('stat-vwap',  last.vwap);
+    setPV('pv-close', last.Close);
+    setPV('pv-sma',   last.sma20);
+    setPV('pv-rsi',   last.rsi);
+    updateSentiment(last.rsi, last.Close, last.sma20);
+
+    [closeChart, smaChart, rsiChart].forEach(c => c.timeScale().scrollToRealTime());
+  })
+  .catch(() => console.warn('No history endpoint — waiting for live data.'));
+
+// ── WebSocket ─────────────────────────────────────────────────────────────────
+const ws = new WebSocket('ws://localhost:8000/ws');
+
+ws.onmessage = ({ data }) => {
+  const tick = JSON.parse(data);
+  if (lastTime !== null && tick.timestamp <= lastTime) return;
+  lastTime = tick.timestamp;
+
+  const t = tick.timestamp;
+
+  closeSeries.update({ time: t, value: tick.Close });
+  if (tick.sma20 != null) smaSeries.update({ time: t, value: tick.sma20 });
+  if (tick.rsi   != null) {
+    rsiSeries.update({ time: t, value: tick.rsi });
+    // extend bands to current time
+    rsi70.update({ time: t, value: 70 });
+    rsi30.update({ time: t, value: 30 });
+  }
+
+  setStat('stat-close', tick.Close);
+  setStat('stat-sma',   tick.sma20);
+  setStat('stat-rsi',   tick.rsi, 2, true);
+  setStat('stat-vwap',  tick.vwap);
+  setPV('pv-close', tick.Close);
+  setPV('pv-sma',   tick.sma20);
+  setPV('pv-rsi',   tick.rsi);
+  updateSentiment(tick.rsi, tick.Close, tick.sma20);
+
+  [closeChart, smaChart, rsiChart].forEach(c => {
+    if (c.timeScale().scrollPosition() >= 0) c.timeScale().scrollToRealTime();
+  });
+};
+
+ws.onerror = () => console.warn('WebSocket error — is the server running?');
+</script>
+</body>
+</html>
