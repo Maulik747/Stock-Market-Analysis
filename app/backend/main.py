@@ -1,13 +1,16 @@
 # backend/main.py
-import asyncio, json
+import asyncio
+import json
+from pathlib import Path
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
+from fastapi.middleware.cors import CORSMiddleware
 from aiokafka import AIOKafkaConsumer
 from contextlib import asynccontextmanager
-from fastapi.middleware.cors import CORSMiddleware   
-
 import uvicorn
 from analytics import compute_analytics
-#from .state import store
+
+frontend_dir = Path(__file__).resolve().parents[1] / "frontend"
 
 clients: list[WebSocket] = []
 store=[]
@@ -65,10 +68,12 @@ app = FastAPI(lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://127.0.0.1:5500",   # VS Code Live Server
-        "http://localhost:5500", 
-        "http://localhost:8000",   # alternate Live Server origin
-        "null",  # Allow file:// protocol (direct HTML file opening)
+        "http://127.0.0.1:5500",
+        "http://localhost:5500",
+        "http://localhost:8000",
+        "http://127.0.0.1:8001",
+        "http://localhost:8001",
+        "null",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -88,10 +93,25 @@ async def websocket_endpoint(ws: WebSocket):
 
 @app.get("/history")
 def history():
-    if len(store)>100:
-        return store[-100:]  # last 100 ticks for initial chart load
+    if len(store) > 100:
+        return store[-100:]
     return store
 
+frontend_app = FastAPI()
+
+@frontend_app.get("/")
+def serve_index():
+    return FileResponse(frontend_dir / "index.html")
+
+async def run_servers():
+    backend_config = uvicorn.Config(app, host="0.0.0.0", port=8000, log_level="info")
+    frontend_config = uvicorn.Config(frontend_app, host="0.0.0.0", port=8001, log_level="info")
+    backend_server = uvicorn.Server(backend_config)
+    frontend_server = uvicorn.Server(frontend_config)
+    await asyncio.gather(
+        backend_server.serve(),
+        frontend_server.serve(),
+    )
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    asyncio.run(run_servers())
