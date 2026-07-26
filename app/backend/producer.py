@@ -4,6 +4,7 @@ import pandas as pd
 from aiokafka import AIOKafkaProducer
 from pathlib import Path
 
+
 TOPIC       = "AppleStockData"
 CSV_PATH    = PATH=Path(r"..\data\stocks\AAPL.csv")
 CHECKPOINT  = ".producer_checkpoint"   # stores last sent date
