@@ -2,6 +2,13 @@
 
 A comprehensive real-time stock market analysis platform that streams live stock data, computes technical indicators, and provides interactive visualizations through a web dashboard and Python plotting interface.
 
+## Demo Video
+
+<video controls width="100%">
+  <source src="app_demo/stock_market_real_time.mp4" type="video/mp4">
+  Your browser does not support the video tag.
+</video>
+
 ## Table of Contents
 - [Features](#features)
 - [Architecture](#architecture)
@@ -94,29 +101,28 @@ CSV Data → Producer → Kafka → Backend → WebSocket → Frontend
 
 ### Starting the Services
 
-1. **Start the Producer** (in a separate terminal):
+1.  **Start Apache Kafka** :
+   docker compose up -d
+
+2. **Start the Producer** (in a separate terminal):
    ```bash
+   cd app
    cd backend
    python producer.py
    ```
    This will begin streaming AAPL stock data to the Kafka topic.
 
-2. **Start the Backend Server** (in another terminal):
+3. **Start the Backend Server** (in another terminal):
    ```bash
+   cd app
    cd backend
    python main.py
    ```
    The server will start on `http://localhost:8000`.
 
-3. **Open the Frontend**:
+4. **Open the Frontend**:
    Open `frontend/index.html` in your web browser. The dashboard will automatically connect to the WebSocket and display real-time data.
 
-4. **Run the Consumer** (optional, for matplotlib visualization):
-   ```bash
-   cd consumer
-   python consumer.py
-   ```
-   This will open a matplotlib window showing real-time price and moving average plots.
 
 ### Viewing the Dashboard
 
