@@ -4,11 +4,7 @@ A comprehensive real-time stock market analysis platform that streams live stock
 
 ## Demo Video
 
-<video controls width="100%">
-  <source src="app_demo/stock_market_real_time.mp4" type="video/mp4">
-  Your browser does not support the video tag.
-</video>
-
+![Demo](app_demo/stock_market_real_time.gif)
 ## Table of Contents
 - [Features](#features)
 - [Architecture](#architecture)
